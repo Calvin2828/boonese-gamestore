@@ -3,9 +3,12 @@ import { SqliteService } from '../database/sqlite.service';
 import { UsersService } from '../users/users.service';
 import { GamesService } from '../games/games.service';
 import { GameKeyService } from '../game-key/game-key.service';
+<<<<<<< HEAD
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import { Counter } from 'prom-client';
 
+=======
+>>>>>>> 8a6f50514b63f4c35a7b5a983299e0f77c7f2e4c
 
 @Injectable()
 export class TransactionsService {
@@ -14,8 +17,11 @@ export class TransactionsService {
     private readonly usersService: UsersService,
     private readonly gamesService: GamesService,
     private readonly gameKeyService: GameKeyService,
+<<<<<<< HEAD
     @InjectMetric('boonese_purchase_total')
     private readonly purchaseCounter: Counter<string>,
+=======
+>>>>>>> 8a6f50514b63f4c35a7b5a983299e0f77c7f2e4c
   ) {}
 
   async purchase(body: any): Promise<{ transactionId: number; game: string; key: string }> {
@@ -42,7 +48,10 @@ export class TransactionsService {
       // 5. If no key exists, rollback and reject
       if (!availableKey) {
         await this.sqliteService.exec('ROLLBACK');
+<<<<<<< HEAD
         this.purchaseCounter.inc({ result: 'out_of_stock' });
+=======
+>>>>>>> 8a6f50514b63f4c35a7b5a983299e0f77c7f2e4c
         throw new BadRequestException('No available game keys remaining for this game');
       }
 
@@ -59,7 +68,10 @@ export class TransactionsService {
 
       // 8. Commit transaction
       await this.sqliteService.exec('COMMIT');
+<<<<<<< HEAD
       this.purchaseCounter.inc({ result: 'success' });
+=======
+>>>>>>> 8a6f50514b63f4c35a7b5a983299e0f77c7f2e4c
 
       return {
         transactionId,

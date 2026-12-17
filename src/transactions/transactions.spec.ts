@@ -1,9 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
 import { AppModule } from '../app.module';
 import { SqliteService } from '../database/sqlite.service';
-
-const request = require('supertest');
 
 describe('Boonese Gaming - Purchase Workflow & Game Validation', () => {
   let app: INestApplication;
@@ -20,16 +19,13 @@ describe('Boonese Gaming - Purchase Workflow & Game Validation', () => {
   }, 30000);
 
   afterAll(async () => {
-    if (sqliteService && typeof sqliteService.onModuleDestroy === 'function') {
-      sqliteService.onModuleDestroy();
-    }
     if (app) {
       await app.close();
     }
   });
 
   // 1. Successful Purchase Workflow
-  it('POST /transactions/purchase -> 201, returns keyCode, and sets key status to SOLD', async () => {
+  it('POST /transactions/purchase -> 201, returns key, and sets key status to SOLD', async () => {
     await sqliteService.run(
       "UPDATE game_keys SET status = 'AVAILABLE' WHERE id = (SELECT id FROM game_keys WHERE game_id = ? LIMIT 1)",
       [1],
@@ -37,29 +33,43 @@ describe('Boonese Gaming - Purchase Workflow & Game Validation', () => {
 
     const res = await request(app.getHttpServer())
       .post('/transactions/purchase')
-      .send({ user_id: 2, game_id: 1 });
+      .send({ userId: 2, gameId: 1 });
 
-    expect(res.status).toBe(201);
+    try {
+      expect(res.status).toBe(201);
 
-    const keyCode =
-      res.body?.keyCode ??
-      res.body?.key_code ??
-      res.body?.data?.keyCode ??
-      res.body?.data?.key_code;
+      const keyCode = res.body?.key;
+      expect(keyCode).toBeTruthy();
 
-    expect(keyCode).toBeTruthy();
+      const rows = await sqliteService.all<{ status: string }>(
+        'SELECT status FROM game_keys WHERE key_code = ?',
+        [keyCode],
+      );
 
-    const rows = await sqliteService.all<{ status: string }>(
-      'SELECT status FROM game_keys WHERE key_code = ?',
-      [keyCode],
-    );
-
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows[0].status).toBe('SOLD');
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows[0].status).toBe('SOLD');
+    } finally {
+      if (res.body?.key) {
+        await sqliteService.run(
+          "UPDATE game_keys SET status = 'AVAILABLE' WHERE key_code = ?",
+          [res.body.key],
+        );
+      }
+      if (res.body?.transactionId) {
+        await sqliteService.run('DELETE FROM transactions WHERE id = ?', [
+          res.body.transactionId,
+        ]);
+      }
+    }
   });
 
   // 2. Out of Stock Validation
   it('POST /transactions/purchase -> 400 when no AVAILABLE key exists and no transaction created', async () => {
+    const availableKeys = await sqliteService.all<{ id: number }>(
+      "SELECT id FROM game_keys WHERE game_id = ? AND status = 'AVAILABLE'",
+      [2],
+    );
+
     await sqliteService.run(
       "UPDATE game_keys SET status = 'SOLD' WHERE game_id = ?",
       [2],
@@ -73,7 +83,7 @@ describe('Boonese Gaming - Purchase Workflow & Game Validation', () => {
 
       const res = await request(app.getHttpServer())
         .post('/transactions/purchase')
-        .send({ user_id: 2, game_id: 2 });
+        .send({ userId: 2, gameId: 2 });
 
       expect(res.status).toBe(400);
 
@@ -84,10 +94,12 @@ describe('Boonese Gaming - Purchase Workflow & Game Validation', () => {
 
       expect(totalAfter).toBe(totalBefore);
     } finally {
-      await sqliteService.run(
-        "UPDATE game_keys SET status = 'AVAILABLE' WHERE game_id = ?",
-        [2],
-      );
+      for (const key of availableKeys) {
+        await sqliteService.run(
+          "UPDATE game_keys SET status = 'AVAILABLE' WHERE id = ?",
+          [key.id],
+        );
+      }
     }
   });
 
@@ -102,7 +114,7 @@ describe('Boonese Gaming - Purchase Workflow & Game Validation', () => {
 
     const postRes = await request(app.getHttpServer())
       .post('/transactions/purchase')
-      .send({ user_id: 2, game_id: missingGameId });
+      .send({ userId: 2, gameId: missingGameId });
     expect(postRes.status).toBe(404);
   });
 });
